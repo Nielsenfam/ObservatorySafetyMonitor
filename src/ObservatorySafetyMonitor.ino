@@ -6,19 +6,19 @@
 #include <ESPmDNS.h>
 
 // --- Network Credentials ---
-const char* ssid = "WIFI_SSID";
-const char* password = "WIFI_PASSWORD";
+const char* ssid = "OBS-SSID";
+const char* password = "PWD";
 
 // --- Static IP Configuration ---
-IPAddress local_IP(192, 168, 50, 153);   
-IPAddress gateway(192, 168, 50, 1);      
+IPAddress local_IP(192, 168, 8, 153);   
+IPAddress gateway(192, 168, 8, 1);      
 IPAddress subnet(255, 255, 255, 0);     
 IPAddress primaryDNS(8, 8, 8, 8);       
 IPAddress secondaryDNS(8, 8, 4, 4);     
 
 // --- Weather Underground Credentials ---
-const String WU_API_KEY = "WU_API_KEY";
-String stationIds[] = {"STAID1", "STAID2"}; 
+const String WU_API_KEY = "KEY";
+String stationIds[] = {"KXXX", "KYYY"}; 
 const int numStations = 2;
 unsigned long lastWUCheck = 0;
 const unsigned long WU_CHECK_INTERVAL = 600000; // 10 minutes
@@ -50,9 +50,10 @@ bool emergencyTriggered = false;
 bool roofCloseAborted = false;
 int closeAttemptCount = 0;
 const int MAX_CLOSE_ATTEMPTS = 5;
-bool wuRainActive = false;      // Persistent state flag for Weather Underground stations
-bool ecowittRainActive = false; // Persistent state flag for local Ecowitt station pushes
-String emergencyReason = "None"; // Tracks the cause of the emergency
+bool wuRainActive = false;         // Persistent state flag for Weather Underground stations
+bool ecowittRainActive = false;    // Persistent state flag for local Ecowitt station pushes
+bool manualCloseRequested = false; // Persistent state flag for manual /close web command
+String emergencyReason = "None";   // Tracks the cause of the emergency
 
 // --- Thresholds ---
 const float ECOWITT_RAIN_THRESHOLD = 0.1; 
@@ -146,6 +147,8 @@ void setup() {
     systemActive = false;
     emergencyTriggered = false;
     roofCloseAborted = false;
+    manualCloseRequested = false;
+    closeAttemptCount = 0;
     emergencyReason = "None"; // Clear emergency reason on idle
     Serial.println("[CONTROL] System switched to IDLE state via web command.");
     setLedStatus(20, 10, 0); // Dim Amber: Idle
@@ -166,6 +169,7 @@ void setup() {
     doc["emergency"] = emergencyTriggered;
     doc["emergency_reason"] = emergencyReason; // <--- Tracks cause of emergency
     doc["aborted"] = roofCloseAborted;
+    doc["manual_close_requested"] = manualCloseRequested;
     doc["roof_closed"] = (digitalRead(PIN_ROOF_CLOSED) == LOW);
     doc["rain_sensor"] = (digitalRead(PIN_RAIN) == LOW) ? "wet" : "dry";
     doc["ac_detect"] = (digitalRead(PIN_AC_DETECT) == LOW) ? "lost" : "normal";
@@ -188,7 +192,12 @@ void setup() {
       server.send(400, "text/plain", "Error: System is IDLE. Switch to /active first.");
       return;
     }
+    if (digitalRead(PIN_ROOF_CLOSED) == LOW) {
+      server.send(200, "text/plain", "Notice: Roof is already closed.");
+      return;
+    }
     Serial.println("[COMMAND] Manual roof close endpoint triggered via web request.");
+    manualCloseRequested = true;
     triggerCloseRoof("Manual Web Endpoint (/close)");
     server.send(200, "text/plain", "Roof Close Triggered");
   });
@@ -211,7 +220,8 @@ void setup() {
       delay(1000); 
       digitalWrite(PIN_RELAY, LOW);
 
-      emergencyTriggered = false; // Clear active emergency state
+      emergencyTriggered = false;   // Clear active emergency state
+      manualCloseRequested = false; // Ensure manual close flag is cleared
       emergencyReason = "None";     // Reset emergency reason string
       
       server.send(200, "text/plain", "OK: Roof open command sent.");
@@ -332,7 +342,11 @@ void loop() {
     int roofClosedState = digitalRead(PIN_ROOF_CLOSED);
     
     if (roofClosedState == LOW) {
-      closeAttemptCount = 0; 
+      closeAttemptCount = 0;
+      if (manualCloseRequested) {
+        Serial.println("[INFO] Roof confirmed closed. Clearing manual close request.");
+        manualCloseRequested = false;
+      }
       setLedStatus(0, 0, 40); // Dim Blue for Secure/Closed
     } else {
       if (closeAttemptCount < MAX_CLOSE_ATTEMPTS) {
@@ -351,6 +365,7 @@ void loop() {
         delay(22000); 
       } else {
         roofCloseAborted = true;
+        manualCloseRequested = false;
         Serial.println("\n******************************************");
         Serial.println("[FATAL ABORT] Maximum close attempts (" + String(MAX_CLOSE_ATTEMPTS) + ") reached!");
         Serial.println("[FATAL ABORT] Roof failed to close. Halting automated closure attempts to protect motor.");
@@ -422,8 +437,9 @@ bool areAllConditionsSafe() {
   bool internetSafe = (internetFailureCount == 0);
   bool wuSafe = !wuRainActive;
   bool ecowittSafe = !ecowittRainActive;
+  bool manualSafe = !manualCloseRequested;
   
-  return rainSafe && acSafe && heartbeatSafe && internetSafe && wuSafe && ecowittSafe;
+  return rainSafe && acSafe && heartbeatSafe && internetSafe && wuSafe && ecowittSafe && manualSafe;
 }
 
 void setLedStatus(uint8_t r, uint8_t g, uint8_t b) {

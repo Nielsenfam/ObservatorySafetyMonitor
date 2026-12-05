@@ -1,5 +1,5 @@
 # --- Observatory Safety Monitor & Roof Control Script ---
-$EspIp = "192.168.3.158"
+$EspIp = "192.168.8.153"
 
 function Show-Menu {
     Clear-Host
@@ -68,6 +68,20 @@ do {
                 Write-Host "  Roof Closed      : $($status.roof_closed)" -ForegroundColor White
                 Write-Host "  Rain Sensor      : $($status.rain_sensor)" -ForegroundColor White
                 Write-Host "  AC Power Detect  : $($status.ac_detect)" -ForegroundColor White
+                Write-Host "  WU Stations      :" -ForegroundColor White
+                if ($null -ne $status.wu_stations) {
+                    foreach ($prop in $status.wu_stations.PSObject.Properties) {
+                        $stColor = switch ($prop.Value) {
+                            "wet"         { "Red" }
+                            "dry"         { "Green" }
+                            "unavailable" { "Yellow" }
+                            default       { "Gray" }
+                        }
+                        Write-Host "    - $($prop.Name) : $($prop.Value)" -ForegroundColor $stColor
+                    }
+                } else {
+                    Write-Host "    - none" -ForegroundColor Gray
+                }
                 Write-Host "----------------------------------------" -ForegroundColor DarkGray
             } catch {
                 Write-Error "Failed to fetch status: $_"

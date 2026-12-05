@@ -1,5 +1,5 @@
 # --- Configuration ---
-$EspIp = "192.168.3.158"
+$EspIp = "192.168.8.153"
 $StatusUrl = "http://$EspIp/status"
 $PingUrl = "http://$EspIp/ping"
 $PollIntervalSeconds = 10       # Check status every 10 seconds
@@ -11,6 +11,20 @@ Write-Host "   Target ESP32 IP: $EspIp" -ForegroundColor Cyan
 Write-Host "==================================================" -ForegroundColor Cyan
 
 $lastPingTime = [DateTime]::MinValue
+
+function Format-WuStations($wuStations) {
+    if ($null -eq $wuStations) {
+        return "none"
+    }
+    $parts = @()
+    foreach ($prop in $wuStations.PSObject.Properties) {
+        $parts += "$($prop.Name):$($prop.Value)"
+    }
+    if ($parts.Count -eq 0) {
+        return "none"
+    }
+    return ($parts -join ", ")
+}
 
 while ($true) {
     $currentTime = Get-Date
@@ -41,6 +55,7 @@ while ($true) {
         $roofClosed = $response.roof_closed
         $rainSensor = $response.rain_sensor
         $acDetect = $response.ac_detect
+        $wuSummary = Format-WuStations $response.wu_stations
 
         if ($isEmergency -eq $true) {
             Write-Host "[$timeString] STATUS: EMERGENCY TRIGGERED!" -ForegroundColor Red -BackgroundColor Black
@@ -48,15 +63,26 @@ while ($true) {
             Write-Host "  -> Roof Closed  : $roofClosed" -ForegroundColor Gray
             Write-Host "  -> Rain Sensor  : $rainSensor" -ForegroundColor Gray
             Write-Host "  -> AC Power     : $acDetect" -ForegroundColor Gray
+            Write-Host "  -> WU Stations  : $wuSummary" -ForegroundColor Gray
             Write-Host "--------------------------------------------------" -ForegroundColor DarkGray
         }
         elseif ($isAborted -eq $true) {
             Write-Host "[$timeString] STATUS: FATAL ABORT (Max close attempts reached)!" -ForegroundColor Magenta
+            Write-Host "  -> WU Stations  : $wuSummary" -ForegroundColor Magenta
             Write-Host "  -> Check motor hardware immediately!" -ForegroundColor Magenta
             Write-Host "--------------------------------------------------" -ForegroundColor DarkGray
         }
         else {
-            Write-Host "[$timeString] System: $state | Safe: OK | Roof Closed: $roofClosed | Rain: $rainSensor | Power: $acDetect" -ForegroundColor Green
+            $hasWuIssue = $false
+            if ($null -ne $response.wu_stations) {
+                foreach ($prop in $response.wu_stations.PSObject.Properties) {
+                    if ($prop.Value -eq "wet" -or $prop.Value -eq "unavailable") {
+                        $hasWuIssue = $true
+                    }
+                }
+            }
+            $lineColor = if ($hasWuIssue) { "Yellow" } else { "Green" }
+            Write-Host "[$timeString] System: $state | Safe: OK | Roof Closed: $roofClosed | Rain: $rainSensor | Power: $acDetect | WU: $wuSummary" -ForegroundColor $lineColor
         }
     }
     catch {

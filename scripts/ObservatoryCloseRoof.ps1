@@ -2,20 +2,22 @@ $EspIp = "192.168.8.153"
 $TimeoutSec = 90
 $Elapsed = 0
 
-# 1. Trigger roof close
-Invoke-RestMethod -Uri "http://$EspIp/close" -Method Get -TimeoutSec 5 | Out-Null
+Invoke-RestMethod -Uri "http://$EspIp/close" -Method Get -TimeoutSec 10 | Out-Null
 
-# 2. Wait until the closed reed switch confirms the roof is shut
 while ($Elapsed -lt $TimeoutSec) {
-    Start-Sleep -Seconds 2
+    Start-Sleep -Seconds 10
     $Elapsed += 2
-    $status = Invoke-RestMethod -Uri "http://$EspIp/status" -Method Get -TimeoutSec 5
-    if ($status.roof_closed -eq $true) {
-        # 3. Safe to switch monitor to IDLE once confirmed closed
-        Invoke-RestMethod -Uri "http://$EspIp/idle" -Method Get -TimeoutSec 5 | Out-Null
-        exit 0
+    try {
+        $status = Invoke-RestMethod -Uri "http://$EspIp/status" -Method Get -TimeoutSec 15
+        if ($status.roof_closed -eq $true) {
+            Invoke-RestMethod -Uri "http://$EspIp/idle" -Method Get -TimeoutSec 10 | Out-Null
+            exit 0
+        }
+    }
+    catch {
+        Write-Warning "Status poll timed out or failed (elapsed ${Elapsed}s): $($_.Exception.Message)"
     }
 }
 
-Write-Error "Timed out waiting for roof_closed confirmation; leaving monitor ACTIVE."
+Write-Error "Timed out waiting for roof_closed confirmation."
 exit 1

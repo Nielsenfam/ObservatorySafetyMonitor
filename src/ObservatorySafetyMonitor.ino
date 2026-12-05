@@ -20,6 +20,7 @@ IPAddress secondaryDNS(8, 8, 4, 4);
 const String WU_API_KEY = "KEY";
 String stationIds[] = {"KXXX", "KYYY"}; 
 const int numStations = 2;
+String wuStationStatus[numStations] = {"unavailable", "unavailable"};
 unsigned long lastWUCheck = 0;
 const unsigned long WU_CHECK_INTERVAL = 600000; // 10 minutes
 
@@ -173,6 +174,11 @@ void setup() {
     doc["roof_closed"] = (digitalRead(PIN_ROOF_CLOSED) == LOW);
     doc["rain_sensor"] = (digitalRead(PIN_RAIN) == LOW) ? "wet" : "dry";
     doc["ac_detect"] = (digitalRead(PIN_AC_DETECT) == LOW) ? "lost" : "normal";
+
+    JsonObject wuObj = doc["wu_stations"].to<JsonObject>();
+    for (int i = 0; i < numStations; i++) {
+      wuObj[stationIds[i]] = wuStationStatus[i];
+    }
     
     String response;
     serializeJson(doc, response);
@@ -498,18 +504,27 @@ void checkMultipleWeatherStations() {
       JsonDocument doc;
       DeserializationError error = deserializeJson(doc, payload);
 
-      if (!error) {
+      if (!error && !doc["observations"][0]["imperial"]["precipRate"].isNull()) {
         float precipRate = doc["observations"][0]["imperial"]["precipRate"];
         Serial.println("[WU] Station " + stationIds[i] + " Precip Rate: " + String(precipRate) + " in/hr");
-        
+
         if (precipRate > 0.0) {
+          wuStationStatus[i] = "wet";
           precipitationDetectedAnywhere = true;
           Serial.println("[ALERT] Precipitation detected at neighboring station " + stationIds[i] + "!");
+        } else {
+          wuStationStatus[i] = "dry";
         }
       } else {
-        Serial.println("[ERROR] Failed to parse JSON for station " + stationIds[i] + ": " + String(error.c_str()));
+        wuStationStatus[i] = "unavailable";
+        if (error) {
+          Serial.println("[ERROR] Failed to parse JSON for station " + stationIds[i] + ": " + String(error.c_str()));
+        } else {
+          Serial.println("[ERROR] Missing or null precipitation data for station " + stationIds[i]);
+        }
       }
     } else {
+      wuStationStatus[i] = "unavailable";
       Serial.println("[ERROR] HTTP request failed for station " + stationIds[i] + ", error: " + http.errorToString(httpCode));
     }
     http.end();

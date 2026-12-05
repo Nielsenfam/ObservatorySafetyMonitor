@@ -70,8 +70,8 @@ Open `ObservatorySafetyMonitor.ino` and update your Wi-Fi credentials and static
 const char* ssid = "YOUR_WIFI_SSID";
 const char* password = "YOUR_WIFI_PASSWORD";
 
-IPAddress local_IP(192, 168, 50, 153);   
-IPAddress gateway(192, 168, 50, 1);      
+IPAddress local_IP(192, 168, 8, 153);   
+IPAddress gateway(192, 168, 8, 1);      
 IPAddress subnet(255, 255, 255, 0);     
 
 ```
